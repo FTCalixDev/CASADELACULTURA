@@ -1,0 +1,152 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // 0. Global Default-Deny Catch-All
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // 1. Primitives & Hardened Global Helpers
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
+
+    function isAdmin() {
+      return isSignedIn() && (
+        request.auth.token.email == 'calixdev.uy@gmail.com' ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    // 2. Entity Validation Blueprints
+    function isValidWorkshop(data) {
+      return data.keys().hasAll(['id', 'title', 'slug', 'category', 'shortDesc', 'schedule', 'instructor', 'imageUrl', 'featured', 'createdAt']) &&
+             data.keys().hasOnly(['id', 'title', 'slug', 'category', 'shortDesc', 'schedule', 'instructor', 'imageUrl', 'featured', 'createdAt']) &&
+             isValidId(data.id) &&
+             data.title is string && data.title.size() >= 3 && data.title.size() <= 120 &&
+             data.slug is string && data.slug.size() >= 3 && data.slug.size() <= 120 && data.slug.matches('^[a-z0-9\\-]+$') &&
+             data.category is string && data.category in ['Informática', 'Artes Visuales', 'Música', 'Danza'] &&
+             data.shortDesc is string && data.shortDesc.size() >= 10 && data.shortDesc.size() <= 280 &&
+             data.schedule is string && data.schedule.size() >= 4 && data.schedule.size() <= 100 &&
+             data.instructor is string && data.instructor.size() >= 3 && data.instructor.size() <= 100 &&
+             data.imageUrl is string && data.imageUrl.size() >= 4 && data.imageUrl.size() <= 400 &&
+             data.featured is bool &&
+             data.createdAt is timestamp;
+    }
+
+    function isValidEvent(data) {
+      return data.keys().hasAll(['id', 'title', 'date', 'time', 'location', 'category', 'imageUrl', 'featured', 'createdAt']) &&
+             data.keys().hasOnly(['id', 'title', 'date', 'time', 'location', 'category', 'imageUrl', 'featured', 'createdAt']) &&
+             isValidId(data.id) &&
+             data.title is string && data.title.size() >= 3 && data.title.size() <= 140 &&
+             data.date is string && data.date.size() >= 4 && data.date.size() <= 40 &&
+             data.time is string && data.time.size() >= 4 && data.time.size() <= 40 &&
+             data.location is string && data.location.size() >= 3 && data.location.size() <= 120 &&
+             data.category is string && data.category.size() >= 3 && data.category.size() <= 60 &&
+             data.imageUrl is string && data.imageUrl.size() >= 4 && data.imageUrl.size() <= 400 &&
+             data.featured is bool &&
+             data.createdAt is timestamp;
+    }
+
+    function isValidInscription(data) {
+      return data.keys().hasAll(['id', 'fullName', 'email', 'phone', 'workshopId', 'workshopTitle', 'status', 'createdAt']) &&
+             data.keys().hasOnly(['id', 'fullName', 'email', 'phone', 'workshopId', 'workshopTitle', 'status', 'createdAt']) &&
+             isValidId(data.id) &&
+             data.fullName is string && data.fullName.size() >= 3 && data.fullName.size() <= 100 &&
+             data.email is string && data.email.size() >= 5 && data.email.size() <= 120 && data.email.matches('^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$') &&
+             data.phone is string && data.phone.size() >= 6 && data.phone.size() <= 30 &&
+             isValidId(data.workshopId) &&
+             data.workshopTitle is string && data.workshopTitle.size() >= 3 && data.workshopTitle.size() <= 120 &&
+             data.status is string && data.status in ['PENDIENTE', 'CONFIRMADA', 'BAJA'] &&
+             data.createdAt is timestamp;
+    }
+
+    function isValidContactMessage(data) {
+      return data.keys().hasAll(['id', 'name', 'email', 'subject', 'message', 'read', 'createdAt']) &&
+             data.keys().hasOnly(['id', 'name', 'email', 'subject', 'message', 'read', 'createdAt']) &&
+             isValidId(data.id) &&
+             data.name is string && data.name.size() >= 2 && data.name.size() <= 100 &&
+             data.email is string && data.email.size() >= 5 && data.email.size() <= 120 && data.email.matches('^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$') &&
+             data.subject is string && data.subject.size() >= 3 && data.subject.size() <= 140 &&
+             data.message is string && data.message.size() >= 10 && data.message.size() <= 1500 &&
+             data.read is bool &&
+             data.createdAt is timestamp;
+    }
+
+    // 3. Collection Match Blocks
+    match /admins/{adminId} {
+      allow get: if isSignedIn() && isValidId(adminId) && request.auth.uid == adminId;
+      allow list, create, update, delete: if false;
+    }
+
+    match /workshops/{workshopId} {
+      allow get: if isValidId(workshopId);
+      allow list: if resource.data.id is string && resource.data.id.size() <= 128;
+      allow create: if isAdmin() && isValidId(workshopId) && incoming().id == workshopId && isValidWorkshop(incoming()) && incoming().createdAt == request.time;
+      allow update: if isAdmin() && isValidId(workshopId) && isValidWorkshop(incoming()) && incoming().id == existing().id && incoming().createdAt == existing().createdAt && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'slug', 'category', 'shortDesc', 'schedule', 'instructor', 'imageUrl', 'featured']);
+      allow delete: if isAdmin() && isValidId(workshopId);
+    }
+
+    match /events/{eventId} {
+      allow get: if isValidId(eventId);
+      allow list: if resource.data.id is string && resource.data.id.size() <= 128;
+      allow create: if isAdmin() && isValidId(eventId) && incoming().id == eventId && isValidEvent(incoming()) && incoming().createdAt == request.time;
+      allow update: if isAdmin() && isValidId(eventId) && isValidEvent(incoming()) && incoming().id == existing().id && incoming().createdAt == existing().createdAt && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'date', 'time', 'location', 'category', 'imageUrl', 'featured']);
+      allow delete: if isAdmin() && isValidId(eventId);
+    }
+
+    match /inscriptions/{inscriptionId} {
+      // PII Isolation: Only verified admins can read or list inscriptions
+      allow get: if isAdmin() && isValidId(inscriptionId);
+      allow list: if isAdmin() && resource.data.status in ['PENDIENTE', 'CONFIRMADA', 'BAJA'];
+      // Visitors can create a new pre-inscription strictly with status PENDIENTE and valid workshop reference
+      allow create: if isValidId(inscriptionId) &&
+                    incoming().id == inscriptionId &&
+                    isValidInscription(incoming()) &&
+                    incoming().status == 'PENDIENTE' &&
+                    incoming().createdAt == request.time &&
+                    exists(/databases/$(database)/documents/workshops/$(incoming().workshopId));
+      allow update: if isAdmin() &&
+                    isValidId(inscriptionId) &&
+                    isValidInscription(incoming()) &&
+                    incoming().id == existing().id &&
+                    incoming().createdAt == existing().createdAt &&
+                    incoming().workshopId == existing().workshopId &&
+                    incoming().email == existing().email &&
+                    incoming().diff(existing()).affectedKeys().hasOnly(['status']);
+      allow delete: if isAdmin() && isValidId(inscriptionId);
+    }
+
+    match /contactMessages/{messageId} {
+      // PII Isolation: Only verified admins can read or list contact messages
+      allow get: if isAdmin() && isValidId(messageId);
+      allow list: if isAdmin() && resource.data.read is bool;
+      // Visitors can submit a new contact message with read == false
+      allow create: if isValidId(messageId) &&
+                    incoming().id == messageId &&
+                    isValidContactMessage(incoming()) &&
+                    incoming().read == false &&
+                    incoming().createdAt == request.time;
+      allow update: if isAdmin() &&
+                    isValidId(messageId) &&
+                    isValidContactMessage(incoming()) &&
+                    incoming().id == existing().id &&
+                    incoming().createdAt == existing().createdAt &&
+                    incoming().email == existing().email &&
+                    incoming().diff(existing()).affectedKeys().hasOnly(['read']);
+      allow delete: if isAdmin() && isValidId(messageId);
+    }
+  }
+}

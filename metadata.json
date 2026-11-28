@@ -1,0 +1,6 @@
+{
+  "name": "Casa de la Cultura · San Gregorio de Polanco",
+  "description": "Plataforma web oficial de la Casa de la Cultura de San Gregorio de Polanco (Tacuarembó, Uruguay), creada y presentada en exposición por el Grupo de Informática.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
